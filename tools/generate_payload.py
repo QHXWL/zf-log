@@ -1035,6 +1035,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--eg", type=Path, default=None, help="Optional decrypted Zf C 3.01 EG payload for preimage check")
     ap.add_argument("--zr-eg", type=Path, default=None, help="Optional user-supplied ZR 2.00 EG for Log3G10 FW icons")
+    ap.add_argument("--out", type=Path, default=SRC_DIR / "zf_log_payload.h", help="Output header path")
     args = ap.parse_args()
 
     if args.eg is not None:
@@ -1195,7 +1196,7 @@ def main() -> None:
     lines.append("#endif /* ZF_LOG_PAYLOAD_H */")
     lines.append("")
 
-    out_hdr = SRC_DIR / "zf_log_payload.h"
+    out_hdr = args.out
     out_hdr.write_text("\n".join(lines), encoding="utf-8")
     print(
         f"Generated {out_hdr}: {total_bytes} B ({cave_pages} pages @ 0x{CAVE_VA:08X}), "

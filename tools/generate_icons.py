@@ -200,68 +200,75 @@ def make_halo_ring(fg64: Subgrid, halo_px: float = 2.0) -> Subgrid:
 
 
 def draw_glyph(g: Subgrid, ch: str, x: float, y: float, w: float, h: float, st: float, val: int = 1) -> None:
-    r = min(w, h) * 0.32
-    ri = max(0.6, r - st * 0.85)
-    ym = y + h * 0.5
+    """Render bold condensed Nikon-style glyphs (cap y=6..26, x-height y=12..26, descender y=29)."""
+    r = min(w, h) * 0.42
+    ri = max(0.8, r - st * 0.85)
+    ym = y + h * 0.48
     if ch == "0":
         g.fill_rrect(x, y, x + w, y + h, r, val)
         g.fill_rrect(x + st, y + st, x + w - st, y + h - st, ri, 1 - val)
     elif ch == "G":
         g.fill_rrect(x, y, x + w, y + h, r, val)
         g.fill_rrect(x + st, y + st, x + w - st, y + h - st, ri, 1 - val)
-        g.fill_rrect(x + w - st - 0.2, y + h * 0.27, x + w + 0.2, ym, 0.0, 1 - val)
-        g.fill_rrect(x + w * 0.48, ym - st * 0.2, x + w, ym + st * 0.85, 0.0, val)
+        g.fill_rrect(x + w - st - 0.3, y + h * 0.24, x + w + 0.3, ym, 0.0, 1 - val)
+        g.fill_rrect(x + w * 0.46, ym - st * 0.15, x + w, ym + st * 0.85, 0.0, val)
     elif ch == "3":
-        g.fill_rrect(x, y, x + w, y + st, 0.4, val)
-        g.fill_rrect(x, y + h - st, x + w, y + h, 0.4, val)
-        g.fill_rrect(x + w * 0.22, ym - st * 0.48, x + w - st * 0.3, ym + st * 0.48, 0.0, val)
-        g.fill_rrect(x + w - st, y, x + w, y + h, r * 0.6, val)
+        # Rounded top & bottom bowls with open left throat, matching Nikon Log3G10 '3'
+        g.fill_rrect(x, y, x + w, ym + st * 0.45, r * 0.9, val)
+        g.fill_rrect(x - 0.3, y + st, x + w - st, ym - st * 0.42, max(0.6, ri * 0.7), 1 - val)
+        g.fill_rrect(x, ym - st * 0.45, x + w, y + h, r * 0.95, val)
+        g.fill_rrect(x - 0.3, ym + st * 0.42, x + w - st, y + h - st, max(0.6, ri * 0.75), 1 - val)
+        # Re-open left entry notches cleanly
+        g.fill_rrect(x - 0.3, y + st * 1.15, x + w * 0.34, ym - st * 0.42, 0.0, 1 - val)
+        g.fill_rrect(x - 0.3, ym + st * 0.42, x + w * 0.28, y + h - st * 1.15, 0.0, 1 - val)
+        # Keep crisp middle crossbar
+        g.fill_rrect(x + w * 0.26, ym - st * 0.46, x + w - st * 0.4, ym + st * 0.46, 0.4, val)
     elif ch == "1":
-        g.fill_rrect(x + w * 0.38, y, x + w * 0.38 + st, y + h, 0.0, val)
-        g.stroke_seg(x + w * 0.42, y + st * 0.5, x + st * 0.4, y + h * 0.28, st * 0.48, val)
+        g.fill_rrect(x + w * 0.44, y, x + w * 0.44 + st, y + h, 0.0, val)
+        g.stroke_seg(x + w * 0.52, y + st * 0.5, x + st * 0.55, y + h * 0.20, st * 0.52, val)
     elif ch == "S":
-        g.fill_rrect(x, y, x + w, y + st, 0.5, val)
-        g.fill_rrect(x, y, x + st, ym + st * 0.35, 0.5, val)
-        g.fill_rrect(x, ym - st * 0.45, x + w, ym + st * 0.45, 0.5, val)
-        g.fill_rrect(x + w - st, ym - st * 0.35, x + w, y + h, 0.5, val)
-        g.fill_rrect(x, y + h - st, x + w, y + h, 0.5, val)
+        # Rounded condensed 'S' with open right-upper and left-lower throats
+        g.fill_rrect(x, y, x + w, ym + st * 0.48, r * 0.92, val)
+        g.fill_rrect(x + st, y + st, x + w + 0.3, ym - st * 0.44, max(0.6, ri * 0.7), 1 - val)
+        g.fill_rrect(x, ym - st * 0.48, x + w, y + h, r * 0.95, val)
+        g.fill_rrect(x - 0.3, ym + st * 0.44, x + w - st, y + h - st, max(0.6, ri * 0.75), 1 - val)
+        # Cleanly open upper-right and lower-left throats
+        g.fill_rrect(x + w - st - 0.2, y + st * 1.35, x + w + 0.3, ym - st * 0.42, 0.0, 1 - val)
+        g.fill_rrect(x - 0.3, ym + st * 0.42, x + st + 0.2, y + h - st * 1.35, 0.0, 1 - val)
     elif ch == "L":
         g.fill_rrect(x, y, x + st, y + h, 0.0, val)
         g.fill_rrect(x, y + h - st, x + w, y + h, 0.0, val)
     elif ch == "o":
-        yt = y + h * 0.26
-        g.fill_rrect(x, yt, x + w, y + h, r * 0.85, val)
-        g.fill_rrect(x + st * 0.9, yt + st * 0.85, x + w - st * 0.9, y + h - st * 0.85, max(0.4, ri * 0.7), 1 - val)
+        yt = y + h * 0.285  # x-height y=12..26 when cap y=6..26
+        g.fill_rrect(x, yt, x + w, y + h, r * 0.92, val)
+        g.fill_rrect(x + st, yt + st * 0.92, x + w - st, y + h - st * 0.92, max(0.6, ri * 0.75), 1 - val)
     elif ch == "g":
-        yt = y + h * 0.26
-        yb = y + h * 1.18
-        g.fill_rrect(x, yt, x + w, y + h * 0.94, r * 0.8, val)
-        g.fill_rrect(x + st * 0.9, yt + st * 0.8, x + w - st * 0.9, y + h * 0.94 - st * 0.8, max(0.35, ri * 0.6), 1 - val)
-        g.fill_rrect(x + w - st, yt, x + w, yb, 0.4, val)
-        g.fill_rrect(x + w * 0.15, yb - st * 0.9, x + w, yb, 0.4, val)
+        yt = y + h * 0.285
+        yb = y + h * 1.155  # descender to y=29.2 when cap y=6..26
+        g.fill_rrect(x, yt, x + w, y + h * 0.96, r * 0.9, val)
+        g.fill_rrect(x + st, yt + st * 0.9, x + w - st, y + h * 0.96 - st * 0.9, max(0.5, ri * 0.7), 1 - val)
+        g.fill_rrect(x + w - st, yt, x + w, yb, r * 0.65, val)
+        g.fill_rrect(x + w * 0.10, yb - st * 0.92, x + w, yb, r * 0.45, val)
     elif ch == "-":
-        g.fill_rrect(x, ym - st * 0.45, x + w, ym + st * 0.45, 0.0, val)
+        g.fill_rrect(x, ym - st * 0.48, x + w, ym + st * 0.48, 0.3, val)
 
 
 def render_log_badge_fg(kind: str) -> Subgrid:
-    """Render clean-room 64x32 Live View Log badge foreground ('S-Log3' or 'Log3G10')."""
+    """Render clean-room borderless 64x32 Nikon-style Log badge ('S-Log3' or 'Log3G10')."""
     g = Subgrid(64, 32)
-    g.fill_rrect(1.5, 3.0, 62.5, 29.0, 3.5, 1)
-    g.fill_rrect(3.5, 5.0, 60.5, 27.0, 2.0, 0)
-
+    gy = 6.0
+    gh = 20.5
     if kind == "slog3":
-        specs = [("S", 6.2), ("-", 3.8), ("L", 5.6), ("o", 5.8), ("g", 5.8), ("3", 6.0)]
-        st = 1.75
-        gap = 1.45
+        specs = [("S", 10.0), ("-", 5.2), ("L", 8.8), ("o", 9.6), ("g", 9.6), ("3", 10.0)]
+        st = 3.05
+        gap = 1.95
     else:
-        specs = [("L", 5.2), ("o", 5.4), ("g", 5.4), ("3", 5.5), ("G", 6.2), ("1", 4.2), ("0", 5.6)]
-        st = 1.65
+        specs = [("L", 7.8), ("o", 8.2), ("g", 8.2), ("3", 8.4), ("G", 8.6), ("1", 6.2), ("0", 8.4)]
+        st = 2.85
         gap = 1.25
 
     tot_w = sum(w for _, w in specs) + gap * (len(specs) - 1)
     cx = (64.0 - tot_w) * 0.5
-    gy = 8.5
-    gh = 13.5
     for ch, gw in specs:
         draw_glyph(g, ch, cx, gy, gw, gh, st, 1)
         cx += gw + gap

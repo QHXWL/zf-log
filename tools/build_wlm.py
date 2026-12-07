@@ -31,6 +31,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--fenestra", type=Path, required=True, help="Path to WonderLantern/Fenestra checkout")
     ap.add_argument("--eg", type=Path, default=None, help="Optional decrypted Zf C 3.01 EG payload for preimage audit")
+    ap.add_argument("--zr-eg", type=Path, default=None, help="Optional user-supplied ZR 2.00 EG for official Log3G10 FW icons")
     ap.add_argument("--output-dir", type=Path, default=Path(__file__).resolve().parent.parent / "build")
     args = ap.parse_args()
 
@@ -52,6 +53,15 @@ def main() -> None:
         (stage / "src").mkdir(parents=True, exist_ok=True)
         for f in src_dir.glob("*.[ch]"):
             shutil.copy2(f, stage / "src" / f.name)
+        if args.zr_eg is not None:
+            gen_cmd = [
+                sys.executable, str(repo / "tools/generate_payload.py"),
+                "--zr-eg", str(args.zr_eg.resolve(strict=True)),
+                "--out", str(stage / "src/zf_log_payload.h"),
+            ]
+            if args.eg is not None:
+                gen_cmd.extend(["--eg", str(args.eg.resolve(strict=True))])
+            subprocess.run(gen_cmd, check=True, env=env)
         subprocess.run([
             sys.executable, str(build_sdk), str(stage / "src/module.c"),
             "--id", "zf-log", "--target", "zf-c301", "--optimize", "s",
