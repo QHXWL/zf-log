@@ -123,22 +123,28 @@ class TestPayloadAndModuleInvariants(unittest.TestCase):
 
     def test_payload_layout_and_zero_nikon_text(self) -> None:
         self.assertIn("ZF_LOG_CAVE_VA            UINT64_C(0x412be000)", self.header_text)
-        self.assertIn("ZF_LOG_TEXT_HOOK_COUNT    28u", self.header_text)
+        self.assertIn("ZF_LOG_TEXT_HOOK_COUNT    29u", self.header_text)
         self.assertIn("ZF_LOG_DATA_HOOK_COUNT    6u", self.header_text)
 
         text_hooks = _parse_text_hooks(self.header_text)
         data_hooks = _parse_data_hooks(self.header_text)
-        self.assertEqual(len(text_hooks), 28)
+        self.assertEqual(len(text_hooks), 29)
         self.assertEqual(len(data_hooks), 6)
         self.assertIn("G8_LV_ICON", text_hooks[-1][3])
 
         payload = _parse_payload_bytes(self.header_text)
-        self.assertEqual(len(payload), 20960)
+        self.assertEqual(len(payload), 22240)
         # First 0x80 bytes (state header + B-chain slots) are zero in template
         self.assertTrue(all(b == 0 for b in payload[:0x80]))
-        # M1 (0x1B00..0x23E4) and M2 (0x2400..0x2C64) clone slots MUST be 100% zero (zero Nikon .text)
-        self.assertTrue(all(b == 0 for b in payload[0x1B00 : 0x1B00 + 0x8E4]))
-        self.assertTrue(all(b == 0 for b in payload[0x2400 : 0x2400 + 0x864]))
+        # M1 (0x1D00..0x25E4), M2 (0x2600..0x2E64), and tone_rows[0..8] (0x4B00..0x4C8C) MUST be 100% zero
+        self.assertTrue(all(b == 0 for b in payload[0x1D00 : 0x1D00 + 0x8E4]))
+        self.assertTrue(all(b == 0 for b in payload[0x2600 : 0x2600 + 0x864]))
+        self.assertTrue(all(b == 0 for b in payload[0x4B00 : 0x4B00 + 396]))
+        # Extended tone_rows[9..10] carry S-Log3 (0x3091, tid 0x7331) & Log3G10 (0x3092, tid 0x7332)
+        r9 = struct.unpack_from("<11I", payload, 0x4B00 + 9 * 44)
+        r10 = struct.unpack_from("<11I", payload, 0x4B00 + 10 * 44)
+        self.assertEqual((r9[0], r9[6]), (0x7331, 0x3091))
+        self.assertEqual((r10[0], r10[6]), (0x7332, 0x3092))
 
     def test_el1_fixes_present_in_generator(self) -> None:
         # No cave FX_BIND_CALL init function
@@ -151,9 +157,12 @@ class TestPayloadAndModuleInvariants(unittest.TestCase):
         self.assertIn("ld32(b + 0xacu) != 12u", self.gen_text)
         # NCTG 0x26 parse uses volatile u16*
         self.assertIn("volatile u16 *p = (volatile u16 *)", self.gen_text)
-        # Tone Mode refresh relabels 0x2F77 and 0x2F7A
-        self.assertIn("0x2f77u", self.gen_text)
-        self.assertIn("0x2f7au", self.gen_text)
+        # Native > Tone Mode submenu (Screen 0x10D) + universal 0x0A7C/0x0A7D icon intercept + menu_text
+        self.assertIn("zf_g8_tone_enter", self.gen_text)
+        self.assertIn("zf_g8_tone_ok_lookup", self.gen_text)
+        self.assertIn("zf_g3_menu_text", self.gen_text)
+        self.assertIn("0x0a7c", self.gen_text)
+        self.assertIn("--zr-eg", self.gen_text)
 
     def test_module_standalone_invariants(self) -> None:
         # Zero ZfVidHub, zero Burns-Lamport locks, zero cave FX_BIND_CALL

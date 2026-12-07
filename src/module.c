@@ -44,6 +44,15 @@ enum {
 #define ZF_HOOK_ICON_IDX_ORIG    0xd284cf09u
 #define ZF_HOOK_ICON_VAL_VA      UINT64_C(0x40338aec)
 #define ZF_HOOK_ICON_VAL_ORIG    0xd284cf08u
+#define ZF_HOOK_MENU_TXT_VA      UINT64_C(0x40338ee8)
+#define ZF_HOOK_MENU_TXT_ORIG    0xd29ed509u
+
+#define ZF_TONE_DESC_ROWS_VMA    UINT64_C(0x0a028c37d0)
+#define ZF_TONE_DESC_TRANS_VMA   UINT64_C(0x0a028c37d8)
+#define ZF_TONE_DESC_CNT_VMA     UINT64_C(0x0a028c37e0)
+#define ZF_STOCK_TONE_ROWS_VA    UINT64_C(0x439e2d4c)
+#define ZF_STOCK_TONE_TRANS_VA   UINT64_C(0x439e2ed8)
+#define ZF_STOCK_TONE_CNT_WORD   UINT64_C(0x02c4003a004c0009)
 
 typedef struct {
     uint32_t magic;
@@ -105,6 +114,12 @@ enum {
     ST_OPEN_MEMCPY,
     ST_CLONE_M1,
     ST_CLONE_M2,
+    ST_READ_TONE_ROWS_PTR,
+    ST_READ_TONE_TRANS_PTR,
+    ST_READ_TONE_CNT_WORD,
+    ST_CLONE_TONE_ROWS,
+    ST_CLONE_TONE_TRANS,
+    ST_CLEAN_TONE_TABLES,
     ST_PATCH_CLONES,
     ST_CLEAN_CLONES_DCACHE,
     ST_SYNC_CAVE_ICACHE,
@@ -123,6 +138,12 @@ enum {
     ST_INST_SYNC_TEXT,
     ST_INST_WRITE_DATA,
     ST_INST_CLEAN_DATA,
+    ST_INST_TONE_ROWS,
+    ST_INST_TONE_TRANS,
+    ST_INST_TONE_CNT,
+    ST_REST_TONE_CNT,
+    ST_REST_TONE_TRANS,
+    ST_REST_TONE_ROWS,
     ST_REST_WRITE_DATA,
     ST_REST_CLEAN_DATA,
     ST_REST_WRITE_TEXT,
@@ -137,6 +158,9 @@ enum {
     ST_UI_VA,
     ST_UI_STATUS,
     ST_IDLE_POLL,
+    ST_POLL_SEL_DIRTY,
+    ST_POLL_ACTIVE_TYPE,
+    ST_CLEAR_SEL_DIRTY,
     ST_SYNC_UI_MODE,
     ST_SYNC_UI_VA,
     ST_SYNC_UI_STATUS,
@@ -173,8 +197,13 @@ static uint32_t status_code;
 static uint32_t err_stage;
 static uint32_t err_res;
 static uint32_t vacb_word_val;
+static uint32_t poll_sync_ticks;
 
-/* Lock-free B-chain state for icon hooks (0 = IDX, 1 = VAL) */
+static uint64_t orig_tone_rows_ptr  = ZF_STOCK_TONE_ROWS_VA;
+static uint64_t orig_tone_trans_ptr = ZF_STOCK_TONE_TRANS_VA;
+static uint64_t orig_tone_cnt_word  = ZF_STOCK_TONE_CNT_WORD;
+
+/* Lock-free B-chain state (0 = icon_idx, 1 = icon_val, 2 = menu_text) */
 static uint32_t chain_which;
 static uint64_t chain_site_va;
 static uint64_t chain_site_pa;
@@ -295,11 +324,16 @@ static void begin_icon_chain(uint32_t which) {
         chain_orig_w     = ZF_HOOK_ICON_IDX_ORIG;
         chain_handler_va = ZF_LOG_ICON_IDX_FN_VA;
         chain_slot_pa    = pa_cave + ZF_LOG_CHAIN_IDX_OFF;
-    } else {
+    } else if (which == 1u) {
         chain_site_va    = ZF_HOOK_ICON_VAL_VA;
         chain_orig_w     = ZF_HOOK_ICON_VAL_ORIG;
         chain_handler_va = ZF_LOG_ICON_VAL_FN_VA;
         chain_slot_pa    = pa_cave + ZF_LOG_CHAIN_VAL_OFF;
+    } else {
+        chain_site_va    = ZF_HOOK_MENU_TXT_VA;
+        chain_orig_w     = ZF_HOOK_MENU_TXT_ORIG;
+        chain_handler_va = ZF_LOG_MENU_TXT_FN_VA;
+        chain_slot_pa    = pa_cave + ZF_LOG_CHAIN_TXT_OFF;
     }
     chain_site_pa = 0u;
     chain_target_va = 0u;
@@ -652,9 +686,57 @@ int fenestra_module_entry(const FxModuleServices *base) {
                 if (reply.result != FX_OK) {
                     fail_preflight(stage, (uint32_t)reply.result);
                 } else {
-                    sub_idx = 0u;
-                    stage = ST_PATCH_CLONES;
+                    stage = ST_READ_TONE_ROWS_PTR;
                 }
+                break;
+
+            case ST_READ_TONE_ROWS_PTR:
+                if (reply.result != FX_OK) {
+                    fail_preflight(stage, (uint32_t)reply.result);
+                } else {
+                    const uint64_t cur = reply.value[0];
+                    if (cur != 0u && cur != ZF_LOG_CAVE_VA + ZF_LOG_TONE_ROWS_OFF) {
+                        orig_tone_rows_ptr = cur;
+                    }
+                    stage = ST_READ_TONE_TRANS_PTR;
+                }
+                break;
+
+            case ST_READ_TONE_TRANS_PTR:
+                if (reply.result != FX_OK) {
+                    fail_preflight(stage, (uint32_t)reply.result);
+                } else {
+                    const uint64_t cur = reply.value[0];
+                    if (cur != 0u && cur != ZF_LOG_CAVE_VA + ZF_LOG_TONE_TRANS_OFF) {
+                        orig_tone_trans_ptr = cur;
+                    }
+                    stage = ST_READ_TONE_CNT_WORD;
+                }
+                break;
+
+            case ST_READ_TONE_CNT_WORD:
+                if (reply.result != FX_OK) {
+                    fail_preflight(stage, (uint32_t)reply.result);
+                } else {
+                    const uint64_t cur = reply.value[0];
+                    if ((cur & 0xffffu) == 9u) orig_tone_cnt_word = cur;
+                    stage = ST_CLONE_TONE_ROWS;
+                }
+                break;
+
+            case ST_CLONE_TONE_ROWS:
+                if (reply.result != FX_OK) fail_preflight(stage, (uint32_t)reply.result);
+                else stage = ST_CLONE_TONE_TRANS;
+                break;
+
+            case ST_CLONE_TONE_TRANS:
+                if (reply.result != FX_OK) fail_preflight(stage, (uint32_t)reply.result);
+                else stage = ST_CLEAN_TONE_TABLES;
+                break;
+
+            case ST_CLEAN_TONE_TABLES:
+                sub_idx = 0u;
+                stage = ST_PATCH_CLONES;
                 break;
 
             case ST_PATCH_CLONES:
@@ -671,7 +753,8 @@ int fenestra_module_entry(const FxModuleServices *base) {
 
             case ST_SYNC_CAVE_ICACHE:
                 if (stopping) { stage = ST_DISABLED; return 0; }
-                patch_action = (active_type != 0u) ? 1u : 0u;
+                /* Always install hooks so S-Log3 & Log3G10 appear in native > Tone Mode submenu */
+                patch_action = 1u;
                 stage = ST_WRITE_STATE;
                 break;
 
@@ -692,8 +775,7 @@ int fenestra_module_entry(const FxModuleServices *base) {
                         stage = ST_INST_WRITE_TEXT;
                     }
                 } else if (patch_action == 2u) {
-                    sub_idx = ZF_LOG_DATA_HOOK_COUNT - 1u;
-                    stage = ST_REST_WRITE_DATA;
+                    stage = ST_REST_TONE_CNT;
                 } else {
                     update_status();
                     stage = ST_VACB_READ;
@@ -724,8 +806,8 @@ int fenestra_module_entry(const FxModuleServices *base) {
                     fail_preflight(stage, (uint32_t)reply.result);
                 } else if (cur == chain_our_b_w) {
                     /* Already chained from a prior session — advance without overwriting slot! */
-                    if (chain_which == 0u) {
-                        begin_icon_chain(1u);
+                    if (chain_which < 2u) {
+                        begin_icon_chain(chain_which + 1u);
                     } else {
                         icons_chained = 1u;
                         sub_idx = 0u;
@@ -762,8 +844,8 @@ int fenestra_module_entry(const FxModuleServices *base) {
                 break;
 
             case ST_CHAIN_SITE_ISYNC:
-                if (chain_which == 0u) {
-                    begin_icon_chain(1u);
+                if (chain_which < 2u) {
+                    begin_icon_chain(chain_which + 1u);
                 } else {
                     icons_chained = 1u;
                     sub_idx = 0u;
@@ -793,13 +875,35 @@ int fenestra_module_entry(const FxModuleServices *base) {
                 if (++sub_idx < ZF_LOG_DATA_HOOK_COUNT) {
                     stage = ST_INST_WRITE_DATA;
                 } else {
+                    stage = ST_INST_TONE_ROWS;
+                }
+                break;
+
+            case ST_INST_TONE_ROWS:
+                if (reply.result != FX_OK) fail_preflight(stage, (uint32_t)reply.result);
+                else stage = ST_INST_TONE_TRANS;
+                break;
+            case ST_INST_TONE_TRANS:
+                if (reply.result != FX_OK) fail_preflight(stage, (uint32_t)reply.result);
+                else stage = ST_INST_TONE_CNT;
+                break;
+            case ST_INST_TONE_CNT:
+                if (reply.result != FX_OK) {
+                    fail_preflight(stage, (uint32_t)reply.result);
+                } else {
                     hooks_live = 1u;
                     update_status();
                     stage = ST_VACB_READ;
                 }
                 break;
 
-            /* Restore: data descending, then text descending (G8_LV_ICON first!) */
+            /* Restore: tone descriptor, data descending, then text descending (G8_LV_ICON first!) */
+            case ST_REST_TONE_CNT:   stage = ST_REST_TONE_TRANS; break;
+            case ST_REST_TONE_TRANS: stage = ST_REST_TONE_ROWS; break;
+            case ST_REST_TONE_ROWS:
+                sub_idx = ZF_LOG_DATA_HOOK_COUNT - 1u;
+                stage = ST_REST_WRITE_DATA;
+                break;
             case ST_REST_WRITE_DATA: stage = ST_REST_CLEAN_DATA; break;
             case ST_REST_CLEAN_DATA:
                 if (sub_idx > 0u) {
@@ -884,9 +988,8 @@ int fenestra_module_entry(const FxModuleServices *base) {
                             if (want != active_type) {
                                 active_type = want;
                                 need_sel_save = 1u;
-                                if (want == 0u && hooks_live)       patch_action = 2u;
-                                else if (want != 0u && !hooks_live) patch_action = 1u;
-                                else                                patch_action = 0u;
+                                /* Keep hooks live so native > Tone Mode submenu stays populated */
+                                patch_action = hooks_live ? 0u : 1u;
                                 stage = ST_WRITE_STATE;
                             } else {
                                 stage = ST_SYNC_UI_MODE;
@@ -903,6 +1006,35 @@ int fenestra_module_entry(const FxModuleServices *base) {
                             }
                         }
                     }
+                } else if (hooks_live && !stopping && ++poll_sync_ticks >= 20u) {
+                    poll_sync_ticks = 0u;
+                    stage = ST_POLL_SEL_DIRTY;
+                }
+                break;
+
+            case ST_POLL_SEL_DIRTY:
+                if (reply.result == FX_OK && (uint32_t)reply.value[0] != 0u) {
+                    stage = ST_POLL_ACTIVE_TYPE;
+                } else {
+                    stage = ST_IDLE_POLL;
+                }
+                break;
+
+            case ST_POLL_ACTIVE_TYPE:
+                if (reply.result == FX_OK && (uint32_t)reply.value[0] <= 2u) {
+                    active_type = (uint32_t)reply.value[0];
+                    update_status();
+                    need_sel_save = 1u;
+                }
+                stage = ST_CLEAR_SEL_DIRTY;
+                break;
+
+            case ST_CLEAR_SEL_DIRTY:
+                if (need_sel_save) {
+                    start_sel_save();
+                    stage = ST_SEL_SAVE;
+                } else {
+                    stage = ST_SYNC_UI_MODE;
                 }
                 break;
 
@@ -1004,6 +1136,34 @@ int fenestra_module_entry(const FxModuleServices *base) {
         (void)fx_sdk_platform(&client, api, FX_BIND_CALL, memcpy_handle, 0u, 0u, a, (uint32_t)sizeof(a));
         break;
     }
+    case ST_READ_TONE_ROWS_PTR:
+        (void)submit_mach_read(api, ZF_TONE_DESC_ROWS_VMA, 8u);
+        break;
+    case ST_READ_TONE_TRANS_PTR:
+        (void)submit_mach_read(api, ZF_TONE_DESC_TRANS_VMA, 8u);
+        break;
+    case ST_READ_TONE_CNT_WORD:
+        (void)submit_mach_read(api, ZF_TONE_DESC_CNT_VMA, 8u);
+        break;
+    case ST_CLONE_TONE_ROWS: {
+        const uint64_t a[8] = {
+            pa_cave + ZF_LOG_TONE_ROWS_OFF, orig_tone_rows_ptr, 396u,
+            0u, 0u, 0u, 0u, 0u
+        };
+        (void)fx_sdk_platform(&client, api, FX_BIND_CALL, memcpy_handle, 0u, 0u, a, (uint32_t)sizeof(a));
+        break;
+    }
+    case ST_CLONE_TONE_TRANS: {
+        const uint64_t a[8] = {
+            pa_cave + ZF_LOG_TONE_TRANS_OFF, orig_tone_trans_ptr, 72u,
+            0u, 0u, 0u, 0u, 0u
+        };
+        (void)fx_sdk_platform(&client, api, FX_BIND_CALL, memcpy_handle, 0u, 0u, a, (uint32_t)sizeof(a));
+        break;
+    }
+    case ST_CLEAN_TONE_TABLES:
+        (void)submit_mach_clean(api, pa_cave + ZF_LOG_TONE_ROWS_OFF, 0x300u);
+        break;
     case ST_PATCH_CLONES:
         (void)submit_mach_write(api, pa_cave + zf_clone_patches[sub_idx].off,
                                 zf_clone_patches[sub_idx].insn, 4u);
@@ -1016,7 +1176,7 @@ int fenestra_module_entry(const FxModuleServices *base) {
         (void)submit_mach_isync(api, ZF_LOG_CAVE_VA, ZF_LOG_ICACHE_BYTES);
         break;
     case ST_WRITE_STATE: {
-        const uint32_t want_live = (!stopping && active_type != 0u && patch_action != 2u) ? 1u : 0u;
+        const uint32_t want_live = (!stopping && patch_action != 2u) ? 1u : 0u;
         const uint32_t want_type = want_live ? active_type : 0u;
         const ZfLogStateHead st_img = {
             .magic         = ZF_LOG_MAGIC_VAL,
@@ -1060,6 +1220,24 @@ int fenestra_module_entry(const FxModuleServices *base) {
     case ST_INST_CLEAN_DATA:
         (void)submit_mach_clean(api, zf_log_data_hooks[sub_idx].vma, 8u);
         break;
+    case ST_INST_TONE_ROWS:
+        (void)submit_mach_write(api, ZF_TONE_DESC_ROWS_VMA, ZF_LOG_CAVE_VA + ZF_LOG_TONE_ROWS_OFF, 8u);
+        break;
+    case ST_INST_TONE_TRANS:
+        (void)submit_mach_write(api, ZF_TONE_DESC_TRANS_VMA, ZF_LOG_CAVE_VA + ZF_LOG_TONE_TRANS_OFF, 8u);
+        break;
+    case ST_INST_TONE_CNT:
+        (void)submit_mach_write(api, ZF_TONE_DESC_CNT_VMA, (orig_tone_cnt_word & ~UINT64_C(0xffff)) | 11u, 8u);
+        break;
+    case ST_REST_TONE_CNT:
+        (void)submit_mach_write(api, ZF_TONE_DESC_CNT_VMA, orig_tone_cnt_word, 8u);
+        break;
+    case ST_REST_TONE_TRANS:
+        (void)submit_mach_write(api, ZF_TONE_DESC_TRANS_VMA, orig_tone_trans_ptr, 8u);
+        break;
+    case ST_REST_TONE_ROWS:
+        (void)submit_mach_write(api, ZF_TONE_DESC_ROWS_VMA, orig_tone_rows_ptr, 8u);
+        break;
     case ST_REST_WRITE_DATA:
         (void)submit_mach_write(api, zf_log_data_hooks[sub_idx].vma, zf_log_data_hooks[sub_idx].orig_v, 8u);
         break;
@@ -1099,6 +1277,15 @@ int fenestra_module_entry(const FxModuleServices *base) {
         break;
     case ST_IDLE_POLL:
         (void)fx_sdk_events(&client, api);
+        break;
+    case ST_POLL_SEL_DIRTY:
+        (void)submit_mach_read(api, pa_cave + ZF_LOG_SEL_DIRTY_OFF, 4u);
+        break;
+    case ST_POLL_ACTIVE_TYPE:
+        (void)submit_mach_read(api, pa_cave + 8u, 4u);
+        break;
+    case ST_CLEAR_SEL_DIRTY:
+        (void)submit_mach_write(api, pa_cave + ZF_LOG_SEL_DIRTY_OFF, 0u, 4u);
         break;
     default:
         break;

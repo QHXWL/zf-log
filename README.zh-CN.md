@@ -17,7 +17,8 @@
   - 写入准确的 `colr` / `NCTG` 元数据（`0x26`、`0x27`、`0x31` 及优化校准名称），使 DaVinci Resolve、Premiere Pro 与 Final Cut Pro 能够直接识别 S-Log3 与 Log3G10 素材。
   - 在拍摄 12-bit RAW 格式时完整保留 12-bit RAW 元数据不变量。
   - 为 S-Log3 与 Log3G10 同步更新 ProRes 422 `udta`/`meta` 元数据。
-- **原生界面集成**：将相机色调模式菜单中的 `N-Log` 重命名为 `S-Log3` / `Log3G10`，并通过可组合的 `B` 链图标挂钩显示纯数学几何生成的 `[S-Log3]` 与 `[Log3G10]` 实时取景角标。
+- **原生 `>` 色调模式子菜单与全局角标**：直接在相机原生 **视频文件类型 → `>` 色调模式** 子菜单中新增可选的 **S-Log3** 与 **Log3G10** 项（`SDR` / `HLG` / `N-Log` / `S-Log3` / `Log3G10`），同步更新上级视频文件类型摘要文字并与 Fenestra 插件菜单双向同步；同时拦截 `0x0A7C`/`0x0A7D`，使实时取景、EVF、HDMI、`i` 菜单、信息显示与回放均准确显示 `[N-LOG]`、`[S-Log3]` 或 `[Log3G10]` 角标。
+  - 原厂 Zf C 3.01 仅内置 `[N-LOG]`（`0x0A7C`/`0x0A7D`）图标。默认内置纯数学几何生成的 `[S-Log3]` 与 `[Log3G10]` 角标；如自行持有 Nikon ZR 2.00 固件镜像，可在运行 `tools/generate_payload.py` 时可选传入 `--zr-eg /path/to/zr-c200.eg.bin` 以使用原厂 `[Log3G10]` 图标并保留自定义 `[S-Log3]` 图标。
 - **持久化记忆**：将当前 Log 模式与 View Assist 设置保存至 SD 卡 `/FENESTRA/zflg.sel`，开机自动恢复。
 - **安全自检与完整恢复**：启动时先执行只读预检，若检测到固件已内置静态 Log 补丁则自动安全禁用；切换回 **Off (N-Log)** 或停止模块时按逆序还原全部指令与数据指针。
 

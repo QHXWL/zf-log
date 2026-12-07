@@ -17,7 +17,8 @@ A standalone [Fenestra](https://github.com/WonderLantern/Fenestra) runtime modul
   - Writes accurate `colr` / `NCTG` metadata (`0x26`, `0x27`, `0x31`, Picture Control name) so DaVinci Resolve, Premiere Pro, and Final Cut Pro identify S-Log3 and Log3G10 clips directly.
   - Preserves 12-bit RAW metadata invariants when shooting 12-bit RAW formats.
   - Updates ProRes 422 `udta`/`meta` atoms for both S-Log3 and Log3G10.
-- **Native UI Integration**: Relabels the camera's Tone Mode menu (`N-Log` → `S-Log3` / `Log3G10`) and displays clean-room procedurally rendered `[S-Log3]` and `[Log3G10]` Live View badges via composable `B`-chained icon hooks.
+- **Native `>` Tone Mode Submenu & Badges**: Adds selectable **S-Log3** and **Log3G10** rows directly inside the native **Video File Type → `>` Tone Mode** submenu (`SDR` / `HLG` / `N-Log` / `S-Log3` / `Log3G10`), updates the parent Video File Type summary label, stays 2-way synced with the Fenestra menu, and intercepts `0x0A7C`/`0x0A7D` so Live View, EVF, HDMI, `i`-Menu, Info Display, and Playback all display the matching `[N-LOG]`, `[S-Log3]`, or `[Log3G10]` badge.
+  - Stock Zf C 3.01 ships only `[N-LOG]` (`0x0A7C`/`0x0A7D`) icons. Clean-room procedural `[S-Log3]` and `[Log3G10]` badges are bundled by default; builders who own a Nikon ZR 2.00 firmware image may optionally pass `--zr-eg /path/to/zr-c200.eg.bin` to `tools/generate_payload.py` to use Nikon's official `[Log3G10]` icons while keeping the custom `[S-Log3]` badge.
 - **Persistent Selection**: Saves your Log Mode and View Assist selection to `/FENESTRA/zflg.sel` on the SD card and restores it automatically at boot.
 - **Safe Self-Disable & Clean Restore**: Runs a read-only preflight check first and self-disables cleanly if the camera already has a baked Log firmware patch installed. Switching to **Off (N-Log)** or stopping the module restores all hooked firmware instructions and data pointers in reverse order.
 

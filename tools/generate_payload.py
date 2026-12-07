@@ -36,12 +36,14 @@ CAVE_MAX_BYTES = 0xA000  # 40 KiB
 
 STATE_OFF = 0x0000
 CODE_OFF = 0x0080
-CLONE_M1_OFF = 0x1B00
-CLONE_M2_OFF = 0x2400
-TABLES_OFF = 0x2D00
-VA_TABLES_OFF = 0x4300
-META_OFF = 0x4600
-ICONS_OFF = 0x4900
+CLONE_M1_OFF = 0x1D00
+CLONE_M2_OFF = 0x2600
+TABLES_OFF = 0x2F00
+VA_TABLES_OFF = 0x4500
+META_OFF = 0x4800
+TONE_ROWS_OFF = 0x4B00
+TONE_TRANS_OFF = 0x4D00
+ICONS_OFF = 0x4E00
 
 STOCK_M1_VA = 0x410DE900
 STOCK_M1_BYTES = 0x8E4
@@ -69,6 +71,7 @@ TEXT_HOOK_SPECS: list[tuple[str, int, int, str, bool]] = [
     ("G8_LABEL_1",    0x40576DF8, 0x97FA16A0, "zf_g8_label",       True),
     ("G8_LABEL_2",    0x40576E74, 0x97FA1681, "zf_g8_label",       True),
     ("G8_LABEL_3",    0x40576F38, 0x97FA1650, "zf_g8_label",       True),
+    ("G8_TONE_OK",    0x40577A1C, 0x97F9F667, "zf_g8_tone_ok_lookup", True),
     ("G9_MATRIX",     0x402D9FE4, 0x17FFFFD1, "zf_g9_matrix",      False),
     ("G9_CURVES",     0x402DA23C, 0x17FFFFA5, "zf_g9_curves",      False),
     ("G9_CACHE_A1",   0x402D63F0, 0x9400003B, "zf_g9_cache_a",     True),
@@ -90,7 +93,7 @@ DATA_HOOK_SPECS: list[tuple[str, int, int, str]] = [
     ("G8_NCTG_26_PARSE", 0x0A02979328, 0x406CE688, "zf_g8_tag26_parse"),
     ("G8_NCTG_31_WR",    0x0A02979350, 0x406D1658, "zf_g8_tag31_wr"),
     ("G8_NCTG_PC_NAME",  0x0A02979D10, 0x406D23D0, "zf_g8_pc_name"),
-    ("G8_TONE_RELABEL",  0x0A028ECAE8, 0x405778E4, "zf_g8_tone_refresh"),
+    ("G8_TONE_ENTER",    0x0A028ECAC8, 0x40577304, "zf_g8_tone_enter"),
 ]
 
 FP_REG_RE = re.compile(r"\b([vqdsb]\d{1,2}|h\d{1,2}|fpcr|fpsr)\b")
@@ -190,6 +193,9 @@ typedef struct {{
     u64 rw_state_pa;         /* +0x20: linear RW DRAM PA of CAVE_VA */
     u64 chain_icon_idx_next; /* +0x28: B-chain next for 0x40338A1C */
     u64 chain_icon_val_next; /* +0x30: B-chain next for 0x40338AEC */
+    u64 chain_menu_txt_next; /* +0x38: B-chain next for 0x40338EE8 */
+    u32 sel_dirty;           /* +0x40: set by EL1 on native > menu change */
+    u32 reserved_44;         /* +0x44 */
 }} ZfLogUnifiedState;
 
 #define ZF_LOG_MAGIC       0x3847465au
@@ -197,7 +203,11 @@ typedef struct {{
 #define TABLES_VA          0x{tables_va:08x}ull
 #define VA_TABLES_VA       0x{va_tables_va:08x}ull
 #define META_DESC_VA       0x{meta_desc_va:08x}ull
+#define TONE_ROWS_VA       0x{CAVE_VA + TONE_ROWS_OFF:08x}ull
+#define TONE_TRANS_VA      0x{CAVE_VA + TONE_TRANS_OFF:08x}ull
 #define ICONS_TABLE_VA     0x{icons_va:08x}ull
+#define TONE_DESC_ROWS     0x0a028c37d0ull
+#define TONE_DESC_CNT      0x0a028c37e0ull
 
 #define NLG_ROW1_ZF        0x0a029c1100ull
 #define NLG_BYTES          0x1cau
@@ -246,8 +256,11 @@ extern u64 stock_pc_name(u64,u64,u64,u64,u64,u64,u64,u64);
 extern u64 stock_mov_close(u64,u64,u64,u64,u64,u64,u64,u64);
 extern u64 stock_qt_meta_write(u64,u64,u64,u64,u64,u64,u64,u64);
 extern u64 stock_text_store8(u64,u64,u64,u64,u64,u64,u64,u64);
-extern void *stock_find_row(u32 item_id, void *win_plus_18);
-extern void stock_store_bind_ascii(u32 is_utf16, const char *str, u32 slot, u32 max_bytes, void *widget);
+extern void stock_tone_enter(void *win);
+extern void stock_tone_help(void *win);
+extern void stock_menu_set_cursor(void *win, u32 row_id);
+extern void stock_menu_set_check(void *win, u32 row_id, u32 on);
+extern u32 stock_tbl_lookup(u64 tbl, u32 cnt, u32 key, u32 def);
 
 extern u64 stock_cache_a(u64,u64,u64,u64,u64,u64,u64,u64);
 extern u64 stock_cache_b(u64,u64,u64,u64,u64,u64,u64,u64);
@@ -457,36 +470,78 @@ u64 zf_g8_prores_meta(u64 a0,u64 a1,u64 a2,u64 a3,u64 a4,u64 a5,u64 a6,u64 a7) {
     return stock_qt_meta_write(a0,a1,a2,a3,a4,a5,a6,a7);
 }}
 
-/* ---- Video File Type Labels & Tone Mode Screen 0x10D Relabel (0x2F77 & 0x2F7A) ---- */
+/* ---- Video File Type Labels & Native > Tone Mode Submenu (Screen 0x10D) ---- */
 u64 zf_g8_label(u64 a,u64 b,u64 c,u64 d,u64 e,u64 f,u64 g,u64 h) {{
     if ((u32)b >= 2u && a != 0u && (a & 3u) == 0u) {{
         volatile u32 *txt = (volatile u32 *)(uintptr_t)a;
         if (txt[0] == 0x6f4c2d4eu && ld16(a + 4u) == 0x0067u) {{
-            if (zf_g8_fresh_type() != 0u) {{
-                txt[0] = 0x00676f4cu;
+            u32 t = zf_g8_fresh_type();
+            if (t == 1u) {{
+                txt[0] = 0x6f4c2d53u; /* "S-Lo" */
+                txt[1] = 0x00003367u; /* "g3\0\0" */
+            }} else if (t == 2u) {{
+                txt[0] = 0x33676f4cu; /* "Log3" */
+                txt[1] = 0x00303147u; /* "G10\0" */
             }}
         }}
     }}
     return stock_text_store8(a,b,c,d,e,f,g,h);
 }}
 
-void zf_g8_tone_refresh(void *window) {{
-    static const char s_nlog[] = "N-Log";
-    static const char s_slog3[] = "S-Log3";
-    static const char s_log3g10[] = "Log3G10";
-    if (!window) return;
+void zf_g8_tone_enter(void *win) {{
     volatile ZfLogUnifiedState *s = rw_state();
-    if (!s) return;
-    u32 t = s->live ? s->active_type : 0u;
-    if (t > 2u) t = 0u;
-    if (t == 0u && !s->relabel_dirty) return;
-    const char *lbl = (t == 1u) ? s_slog3 : (t == 2u) ? s_log3g10 : s_nlog;
-    void *win_ctx = (void *)((u8 *)window + 0x18u);
-    void *r0 = stock_find_row(0x2f77u, win_ctx); /* ProRes 422 */
-    if (r0) stock_store_bind_ascii(0u, lbl, G8_TEXT_SLOT, 0x29u, r0);
-    void *r1 = stock_find_row(0x2f7au, win_ctx); /* H.265 10-bit */
-    if (r1) stock_store_bind_ascii(0u, lbl, G8_TEXT_SLOT, 0x29u, r1);
-    s->relabel_dirty = (t != 0u) ? 1u : 0u;
+    if (s && s->live) {{
+        /* Load-order independence: if another module updated tone_rows, sync its 9 base rows */
+        u64 cur_rows = ld64(TONE_DESC_ROWS);
+        if (cur_rows != TONE_ROWS_VA && cur_rows != 0u) {{
+            u64 dst_rw = s->rw_state_pa + 0x{TONE_ROWS_OFF:x}ull;
+            stock_memcpy((void *)(uintptr_t)dst_rw, (const void *)(uintptr_t)cur_rows, 396u);
+            *(volatile u64 *)(uintptr_t)TONE_DESC_ROWS = TONE_ROWS_VA;
+            u64 cntw = ld64(TONE_DESC_CNT);
+            *(volatile u64 *)(uintptr_t)TONE_DESC_CNT = (cntw & ~0xffffull) | 11ull;
+        }}
+    }}
+    stock_tone_enter(win);
+    if (!s || !s->live || !win) return;
+    u32 t = s->active_type;
+    if (t != 1u && t != 2u) return;
+    /* Inspect stock-focused row ID; if it is an N-Log row, move focus+check to S-Log3/Log3G10 */
+    u64 desc = ld64((u64)(uintptr_t)win + 0x50u);
+    if (!desc) return;
+    u64 rows = ld64(desc + 0x10u);
+    if (!rows) return;
+    u32 idx = ld16((u64)(uintptr_t)win + 0x32u) + ld16((u64)(uintptr_t)win + 0x58u);
+    if (idx >= 11u) return;
+    u32 cur_id = ld32(rows + (u64)idx * 44u + 0x18u);
+    if (cur_id == 0x3002u || cur_id == 0x3004u || cur_id == 0x2f77u || cur_id == 0x2f7au) {{
+        u32 want_id = (t == 1u) ? 0x3091u : 0x3092u;
+        stock_menu_set_cursor(win, want_id);
+        stock_menu_set_check(win, want_id, 1u);
+        stock_tone_help(win);
+    }}
+}}
+
+u32 zf_g8_tone_ok_lookup(u64 tbl, u32 cnt, u32 row_id, u32 def) {{
+    volatile ZfLogUnifiedState *s = rw_state();
+    if (s && s->live) {{
+        if (row_id == 0x3091u || row_id == 0x3092u) {{
+            u32 want = (row_id == 0x3091u) ? 1u : 2u;
+            s->active_type = want;
+            s->anchor_type = want;
+            s->anchor_init = 0u;
+            s->sel_dirty = 1u;
+            *(volatile u8 *)(uintptr_t)(VA_CB_WORD + 1u) = 0xffu;
+            return 8u; /* 0x42A1E0A4[8] -> tone_val = 2 (N-Log slot) */
+        }}
+        if (row_id == 0x3002u || row_id == 0x3004u || row_id == 0x2f77u || row_id == 0x2f7au) {{
+            s->active_type = 0u;
+            s->anchor_type = 0u;
+            s->anchor_init = 0u;
+            s->sel_dirty = 1u;
+            *(volatile u8 *)(uintptr_t)(VA_CB_WORD + 1u) = 0xffu;
+        }}
+    }}
+    return stock_tbl_lookup(tbl, cnt, row_id, def);
 }}
 
 /* ---- G9 Unified View Assist & Per-Clip Playback ---- */
@@ -648,12 +703,31 @@ __asm__(
 "zf_g3_icon_idx:\\n"
 "  ldr w8, [x0]\\n"
 "  movz w9, #0x7015\\n"
+"  sub w10, w8, w9\\n"
+"  cmp w10, #4\\n"
+"  b.lo 3f\\n"
+"  /* Also intercept stock N-LOG icons 0x0A7C (fill) / 0x0A7D (outline) across LV/EVF/HDMI/i-Menu/PB */\\n"
+"  movz w9, #0x0a7c\\n"
 "  sub w8, w8, w9\\n"
-"  cmp w8, #4\\n"
+"  cmp w8, #2\\n"
 "  b.hs 1f\\n"
-"  movz x9, #{icons_va & 0xFFFF:#x}\\n"
+"  movz x9, #{CAVE_VA & 0xFFFF:#x}\\n"
+"  movk x9, #{(CAVE_VA >> 16) & 0xFFFF:#x}, lsl #16\\n"
+"  ldr w10, [x9, #4]\\n"          /* live */
+"  cbz w10, 1f\\n"
+"  ldr w11, [x9, #0x1c]\\n"       /* pb_state */
+"  tst w11, #0x80\\n"
+"  b.eq 4f\\n"
+"  and w10, w11, #0x7f\\n"        /* playback clip type: 0=N-Log, 1=S-Log3, 2=Log3G10 */
+"  b 5f\\n"
+"4: ldr w10, [x9, #8]\\n"        /* active_type */
+"5: sub w10, w10, #1\\n"
+"  cmp w10, #2\\n"
+"  b.hs 1f\\n"
+"  add w10, w8, w10, lsl #1\\n"   /* idx = (type-1)*2 + (id - 0x0A7C) */
+"3: movz x9, #{icons_va & 0xFFFF:#x}\\n"
 "  movk x9, #{(icons_va >> 16) & 0xFFFF:#x}, lsl #16\\n"
-"  add x9, x9, x8, lsl #4\\n"
+"  add x9, x9, x10, lsl #4\\n"
 "  ldrh w8, [x9]\\n"
 "  strh w8, [x1]\\n"
 "  ldr w8, [x9, #4]\\n"
@@ -672,12 +746,30 @@ __asm__(
 ".p2align 2\\n.global zf_g3_icon_val\\n.type zf_g3_icon_val,%function\\n"
 "zf_g3_icon_val:\\n"
 "  movz w9, #0x7015\\n"
+"  sub w10, w0, w9\\n"
+"  cmp w10, #4\\n"
+"  b.lo 3f\\n"
+"  movz w9, #0x0a7c\\n"
 "  sub w8, w0, w9\\n"
-"  cmp w8, #4\\n"
+"  cmp w8, #2\\n"
 "  b.hs 1f\\n"
-"  movz x9, #{icons_va & 0xFFFF:#x}\\n"
+"  movz x9, #{CAVE_VA & 0xFFFF:#x}\\n"
+"  movk x9, #{(CAVE_VA >> 16) & 0xFFFF:#x}, lsl #16\\n"
+"  ldr w10, [x9, #4]\\n"
+"  cbz w10, 1f\\n"
+"  ldr w11, [x9, #0x1c]\\n"
+"  tst w11, #0x80\\n"
+"  b.eq 4f\\n"
+"  and w10, w11, #0x7f\\n"
+"  b 5f\\n"
+"4: ldr w10, [x9, #8]\\n"
+"5: sub w10, w10, #1\\n"
+"  cmp w10, #2\\n"
+"  b.hs 1f\\n"
+"  add w10, w8, w10, lsl #1\\n"
+"3: movz x9, #{icons_va & 0xFFFF:#x}\\n"
 "  movk x9, #{(icons_va >> 16) & 0xFFFF:#x}, lsl #16\\n"
-"  add x9, x9, x8, lsl #4\\n"
+"  add x9, x9, x10, lsl #4\\n"
 "  ldr w8, [x9, #4]\\n"
 "  str w8, [x1]\\n"
 "  ldr x8, [x9, #8]\\n"
@@ -690,6 +782,40 @@ __asm__(
 "  br x8\\n"
 "2: movz x8, #0x2678\\n"
 "  b stock_icon_val_cont\\n"
+
+".p2align 2\\n.global zf_g3_menu_text\\n.type zf_g3_menu_text,%function\\n"
+"zf_g3_menu_text:\\n"
+"  movz w9, #0x7331\\n"
+"  cmp w1, w9\\n"
+"  b.ne 1f\\n"
+"  adr x8, zf_utf16_slog3\\n"
+"  movz w9, #12\\n"
+"  b 3f\\n"
+"1: movz w9, #0x7332\\n"
+"  cmp w1, w9\\n"
+"  b.ne 2f\\n"
+"  adr x8, zf_utf16_log3g10\\n"
+"  movz w9, #14\\n"
+"3: cbz x2, 4f\\n"
+"  str x8, [x2]\\n"
+"4: cbz x3, 5f\\n"
+"  str w9, [x3]\\n"
+"5: ret\\n"
+"2: movz x9, #{(CAVE_VA + 0x38) & 0xFFFF:#x}\\n"
+"  movk x9, #{((CAVE_VA + 0x38) >> 16) & 0xFFFF:#x}, lsl #16\\n"
+"  ldr x9, [x9]\\n"
+"  cbz x9, 6f\\n"
+"  br x9\\n"
+"6: movz x9, #0xf6a8\\n"
+"  b stock_menu_txt_cont\\n"
+".section .rodata\\n"
+".p2align 2\\n"
+"zf_utf16_slog3:\\n"
+"  .hword 0x53, 0x2d, 0x4c, 0x6f, 0x67, 0x33, 0x00\\n"
+".p2align 2\\n"
+"zf_utf16_log3g10:\\n"
+"  .hword 0x4c, 0x6f, 0x67, 0x33, 0x47, 0x31, 0x30, 0x00\\n"
+".text\\n"
 
 ".p2align 2\\n.global zf_g8_m1_site\\n.type zf_g8_m1_site,%function\\n"
 "zf_g8_m1_site:\\n"
@@ -817,10 +943,14 @@ __asm__(
         "--defsym=stock_mov_close=0x40354dd0",
         "--defsym=stock_qt_meta_write=0x40ceff80",
         "--defsym=stock_text_store8=0x403fc878",
-        "--defsym=stock_find_row=0x403a5a00",
-        "--defsym=stock_store_bind_ascii=0x40391e18",
+        "--defsym=stock_tone_enter=0x40577304",
+        "--defsym=stock_tone_help=0x40577784",
+        "--defsym=stock_menu_set_cursor=0x403b8b30",
+        "--defsym=stock_menu_set_check=0x403b8ba0",
+        "--defsym=stock_tbl_lookup=0x403f53b8",
         "--defsym=stock_icon_idx_cont=0x40338a20",
         "--defsym=stock_icon_val_cont=0x40338af0",
+        "--defsym=stock_menu_txt_cont=0x40338eec",
         "--defsym=stock_lv_icon_tail=0x4042659c",
         "--defsym=stock_cache_a=0x402d64dc",
         "--defsym=stock_cache_b=0x402de880",
@@ -874,9 +1004,37 @@ SECTIONS {{
         return bin_f.read_bytes(), syms
 
 
+def _extract_zr_log3g10_pngs(zr_eg_path: Path) -> tuple[bytes, bytes]:
+    """Extract official Log3G10 PNGs (64x32 fill + 68x36 outline) from a user-supplied ZR 2.00 EG."""
+    data = zr_eg_path.read_bytes()
+    # Scan for 64x32 (0x1B69) and 68x36 (0x1B6A) grayscale PNGs matching ZR 2.00 icon table
+    sig = b"\x89PNG\r\n\x1a\n"
+    found: dict[tuple[int, int, int], bytes] = {}
+    pos = 0
+    while True:
+        idx = data.find(sig, pos)
+        if idx < 0:
+            break
+        pos = idx + 8
+        if idx + 33 > len(data):
+            break
+        w, h, bd, ct = struct.unpack_from(">IIBB", data, idx + 16)
+        if bd == 8 and ct == 0 and (w, h) in ((64, 32), (68, 36)):
+            iend = data.find(b"IEND", idx + 33, idx + 2048)
+            if iend > 0 and iend + 8 <= len(data):
+                png = data[idx : iend + 8]
+                found[(w, h, len(png))] = png
+    fill = found.get((64, 32, 547))
+    outline = found.get((68, 36, 774))
+    if not fill or not outline:
+        raise SystemExit(f"Could not locate ZR 2.00 Log3G10 PNGs (547 B / 774 B) in {zr_eg_path}")
+    return fill, outline
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--eg", type=Path, default=None, help="Optional decrypted Zf C 3.01 EG payload for preimage check")
+    ap.add_argument("--zr-eg", type=Path, default=None, help="Optional user-supplied ZR 2.00 EG for Log3G10 FW icons")
     args = ap.parse_args()
 
     if args.eg is not None:
@@ -923,15 +1081,32 @@ def main() -> None:
     struct.pack_into("<QQ", meta_block, 0, meta_desc_va + s_off, len(meta_slog3))
     struct.pack_into("<QQ", meta_block, 16, meta_desc_va + r_off, len(meta_log3g10))
 
-    icon_files = [
-        ASSETS_DIR / "slog3_fill.png",
-        ASSETS_DIR / "slog3_outline.png",
-        ASSETS_DIR / "log3g10_fill.png",
-        ASSETS_DIR / "log3g10_outline.png",
-    ]
+    # Extended Screen 0x10D tone_rows (11 x 44 B): rows 0..8 stay 0 in WLM (cloned from *0x0A028C37D0 on camera)
+    tone_rows_block = bytearray(11 * 44)
+    # Row 9: S-Log3 (tid=0x7331, id=0x3091); Row 10: Log3G10 (tid=0x7332, id=0x3092)
+    struct.pack_into(
+        "<11I", tone_rows_block, 9 * 44,
+        0x7331, 0x0404, 0x0646, 0, 0x00101000, 0x0000FFFF, 0x3091, 0x00020002, 0xFFFFFFFF, 0xFFFFFFFF, 2,
+    )
+    struct.pack_into(
+        "<11I", tone_rows_block, 10 * 44,
+        0x7332, 0x0404, 0x0646, 0, 0x00101000, 0x0000FFFF, 0x3092, 0x00020002, 0xFFFFFFFF, 0xFFFFFFFF, 2,
+    )
+    # Extended Screen 0x10D tone_trans (11 x 8 B): entries 0..8 stay 0 in WLM (cloned from *0x0A028C37D8 on camera)
+    tone_trans_block = bytearray(11 * 8)
+    struct.pack_into("<2Q", tone_trans_block, 9 * 8, 0x43A16B68, 0x43A16B68)
+
+    slog3_fill = (ASSETS_DIR / "slog3_fill.png").read_bytes()
+    slog3_outline = (ASSETS_DIR / "slog3_outline.png").read_bytes()
+    if args.zr_eg is not None:
+        l3g_fill, l3g_outline = _extract_zr_log3g10_pngs(args.zr_eg)
+    else:
+        l3g_fill = (ASSETS_DIR / "log3g10_fill.png").read_bytes()
+        l3g_outline = (ASSETS_DIR / "log3g10_outline.png").read_bytes()
+
+    icon_raws = [slog3_fill, slog3_outline, l3g_fill, l3g_outline]
     icon_block = bytearray(64)
-    for idx, pf in enumerate(icon_files):
-        raw = pf.read_bytes()
+    for idx, raw in enumerate(icon_raws):
         assert raw[:8] == b"\x89PNG\r\n\x1a\n"
         png_va = icons_va + len(icon_block)
         struct.pack_into("<HHIQ", icon_block, idx * 16, 0x0100, 0, len(raw), png_va)
@@ -944,12 +1119,14 @@ def main() -> None:
     cave_pages = (total_bytes + 0xFFF) // 0x1000
     icache_bytes = CLONE_M2_OFF + STOCK_M2_BYTES
 
-    # Zero-initialized payload (CLONE_M1 & CLONE_M2 slots stay 0 here; copied dynamically on camera!)
+    # Zero-initialized payload (CLONE_M1 & CLONE_M2 & tone_rows[0..8] stay 0 here; copied dynamically on camera!)
     payload = bytearray(total_bytes)
     payload[CODE_OFF : CODE_OFF + len(code_bin)] = code_bin
     payload[TABLES_OFF : TABLES_OFF + len(isp_tables_bin)] = isp_tables_bin
     payload[VA_TABLES_OFF : VA_TABLES_OFF + len(va_tables_bin)] = va_tables_bin
     payload[META_OFF : META_OFF + len(meta_block)] = meta_block
+    payload[TONE_ROWS_OFF : TONE_ROWS_OFF + len(tone_rows_block)] = tone_rows_block
+    payload[TONE_TRANS_OFF : TONE_TRANS_OFF + len(tone_trans_block)] = tone_trans_block
     payload[ICONS_OFF : ICONS_OFF + len(icon_block)] = icon_block
 
     m1_p4f0 = enc_branch(clone_m1_va + 0x4F0, STOCK_MAT3_MUL, True)
@@ -972,8 +1149,13 @@ def main() -> None:
         f"#define ZF_LOG_DATA_HOOK_COUNT    {len(DATA_HOOK_SPECS)}u",
         f"#define ZF_LOG_ICON_IDX_FN_VA     UINT64_C(0x{syms['zf_g3_icon_idx']:08x})",
         f"#define ZF_LOG_ICON_VAL_FN_VA     UINT64_C(0x{syms['zf_g3_icon_val']:08x})",
+        f"#define ZF_LOG_MENU_TXT_FN_VA     UINT64_C(0x{syms['zf_g3_menu_text']:08x})",
         "#define ZF_LOG_CHAIN_IDX_OFF      0x28u",
         "#define ZF_LOG_CHAIN_VAL_OFF      0x30u",
+        "#define ZF_LOG_CHAIN_TXT_OFF      0x38u",
+        "#define ZF_LOG_SEL_DIRTY_OFF      0x40u",
+        f"#define ZF_LOG_TONE_ROWS_OFF      0x{TONE_ROWS_OFF:x}u",
+        f"#define ZF_LOG_TONE_TRANS_OFF     0x{TONE_TRANS_OFF:x}u",
         "",
         f"#define ZF_LOG_STOCK_MEMCPY_VA    UINT64_C(0x4123d580)",
         f"#define ZF_LOG_STOCK_M1_VA        UINT64_C(0x{STOCK_M1_VA:08x})",
@@ -1017,7 +1199,7 @@ def main() -> None:
     out_hdr.write_text("\n".join(lines), encoding="utf-8")
     print(
         f"Generated {out_hdr}: {total_bytes} B ({cave_pages} pages @ 0x{CAVE_VA:08X}), "
-        f"code={len(code_bin)} B, 28 text + 6 data hooks, zero Nikon .text bytes"
+        f"code={len(code_bin)} B, {len(TEXT_HOOK_SPECS)} text + {len(DATA_HOOK_SPECS)} data hooks, zero Nikon .text bytes"
     )
 
 

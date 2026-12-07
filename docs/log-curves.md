@@ -6,18 +6,19 @@
 
 ## 1. DRAM Cave Layout (`0x412BE000..0x412C7FFF`)
 
-The module uses 6 contiguous 4 KiB pages (20,960 bytes) inside an all-zero DRAM cave region at `0x412BE000`:
+The module uses 6 contiguous 4 KiB pages (22,240 bytes) inside an all-zero DRAM cave region at `0x412BE000`:
 
 | Offset | Size | Purpose |
 | --- | --- | --- |
-| `+0x0000` | `0x0080` | `ZfLogStateHead` (`+0x00..+0x27`) + lock-free `B`-chain next pointers (`+0x28`, `+0x30`) |
-| `+0x0080` | `0x1A80` | EL1 hook handlers (ISP, metadata, View Assist, icon lookup, Tone Mode relabel) |
-| `+0x1B00` | `0x0900` | Runtime clone slot for `M1` matrix builder (`0x410DE900`, `0x8E4` B) — zero in `.wlm` |
-| `+0x2400` | `0x0900` | Runtime clone slot for `M2` matrix builder (`0x410DF37C`, `0x864` B) — zero in `.wlm` |
-| `+0x2D00` | `0x1600` | Calibrated ISP LUTs (`RGB_LUT1`, `NLG_GAMMA`, `M1`, `M2`, `CPXS` for S-Log3 & Log3G10) |
-| `+0x4300` | `0x0300` | View Assist 3×3 matrices, Curve-B LUTs, and pointer table |
-| `+0x4600` | `0x0300` | ProRes 422 `udta`/`meta` descriptors and Picture Control / label strings |
-| `+0x4900` | `0x08E0` | Clean-room 8-bit grayscale Live View badge PNGs (`0x7015..0x7018`) |
+| `+0x0000` | `0x0080` | `ZfLogStateHead` (`+0x00..+0x27`), lock-free `B`-chain pointers (`+0x28/+0x30/+0x38`), `sel_dirty` (`+0x40`) |
+| `+0x0080` | `0x1C80` | EL1 hook handlers (ISP, metadata, View Assist, icon/text lookup, Screen `0x10D` enter/OK) |
+| `+0x1D00` | `0x0900` | Runtime clone slot for `M1` matrix builder (`0x410DE900`, `0x8E4` B) — zero in `.wlm` |
+| `+0x2600` | `0x0900` | Runtime clone slot for `M2` matrix builder (`0x410DF37C`, `0x864` B) — zero in `.wlm` |
+| `+0x2F00` | `0x1600` | Calibrated ISP LUTs (`RGB_LUT1`, `NLG_GAMMA`, `M1`, `M2`, `CPXS` for S-Log3 & Log3G10) |
+| `+0x4500` | `0x0300` | View Assist 3×3 matrices, Curve-B LUTs, and pointer table |
+| `+0x4800` | `0x0300` | ProRes 422 `udta`/`meta` descriptors and Picture Control / label strings |
+| `+0x4B00` | `0x0300` | Extended Screen `0x10D` `tone_rows` (11 × 44 B, rows 0..8 cloned on camera, rows 9..10 = `0x3091`/`0x3092`) + `tone_trans` (11 × 8 B) |
+| `+0x4E00` | `0x08E0` | Clean-room 8-bit grayscale badge PNGs (`0x7015..0x7018`, also intercepting `0x0A7C`/`0x0A7D`) |
 
 ### Dynamic `M1` / `M2` Cloning (Zero Firmware `.text` in Repo)
 
