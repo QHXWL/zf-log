@@ -158,6 +158,7 @@ enum {
     ST_UI_VA,
     ST_UI_STATUS,
     ST_IDLE_POLL,
+    ST_POLL_MOVIE_WORK,
     ST_POLL_SEL_DIRTY,
     ST_POLL_ACTIVE_TYPE,
     ST_CLEAR_SEL_DIRTY,
@@ -948,7 +949,7 @@ int fenestra_module_entry(const FxModuleServices *base) {
                 break;
 
             case ST_UI_QUERY:
-                if (reply.result == FX_OK && reply.bytes == sizeof(FxUiInfo)) {
+                if (reply.result == FX_OK && reply.bytes >= sizeof(FxUiInfo)) {
                     FxUiInfo info;
                     for (uint32_t i = 0u; i < (uint32_t)sizeof(info); ++i) {
                         ((uint8_t *)&info)[i] = reply.data[i];
@@ -1005,10 +1006,20 @@ int fenestra_module_entry(const FxModuleServices *base) {
                                 stage = ST_SYNC_UI_VA;
                             }
                         }
+                    } else if (ev.event == FX_INPUT_ACTIVATE && ev.control == UI_STATUS_ID) {
+                        stage = ST_SYNC_UI_MODE;
                     }
                 } else if (hooks_live && !stopping && ++poll_sync_ticks >= 20u) {
                     poll_sync_ticks = 0u;
+                    stage = ST_POLL_MOVIE_WORK;
+                }
+                break;
+
+            case ST_POLL_MOVIE_WORK:
+                if (reply.result == FX_OK && (uint32_t)reply.value[0] == 0u) {
                     stage = ST_POLL_SEL_DIRTY;
+                } else {
+                    stage = ST_IDLE_POLL;
                 }
                 break;
 
@@ -1277,6 +1288,9 @@ int fenestra_module_entry(const FxModuleServices *base) {
         break;
     case ST_IDLE_POLL:
         (void)fx_sdk_events(&client, api);
+        break;
+    case ST_POLL_MOVIE_WORK:
+        (void)submit_mach_read(api, ZF_FW_MOVIE_WORK, 4u);
         break;
     case ST_POLL_SEL_DIRTY:
         (void)submit_mach_read(api, pa_cave + ZF_LOG_SEL_DIRTY_OFF, 4u);

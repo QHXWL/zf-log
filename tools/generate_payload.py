@@ -387,7 +387,7 @@ u64 zf_g8_tag26_wr(u64 a,u64 b,u64 c,u64 d,u64 e,u64 f,u64 g,u64 h) {{
     return r;
 }}
 
-/* NCTG tag 0x26 serializer -> emits chained tag 0x27 for Log3G10 (v26==2 RAW stays BT.2020 = 2u!) */
+/* NCTG tag 0x26 serializer -> emits chained tag 0x27 for Log3G10 (v26==2 RAW -> 1u, NEV 2/1/3!) */
 u64 zf_g8_tag26_ser(u64 a0,u64 a1,u64 a2,u64 a3,u64 a4,u64 a5,u64 a6,u64 a7) {{
     u64 r = stock_nctg_ser(a0,a1,a2,a3,a4,a5,a6,a7);
     if ((r & 1u) == 0u || !a3) return r;
@@ -395,7 +395,7 @@ u64 zf_g8_tag26_ser(u64 a0,u64 a1,u64 a2,u64 a3,u64 a4,u64 a5,u64 a6,u64 a7) {{
     u64 val_ptr = ld64(a3 + 8u);
     if (!val_ptr) return r;
     u32 v26 = ld16(val_ptr);
-    u16 v27 = (v26 == 2u || v26 == 3u) ? 2u : (v26 == 4u) ? 3u : 1u;
+    u16 v27 = (v26 == 3u) ? 2u : (v26 == 4u) ? 3u : 1u;
     u64 synth[2];
     synth[0] = (0x0027ull << 16) | (3ull << 32) | (1ull << 48);
     synth[1] = (u64)(uintptr_t)&v27;
@@ -415,12 +415,12 @@ u64 zf_g8_tag26_parse(u64 a0,u64 a1,u64 a2,u64 a3,u64 a4,u64 a5,u64 a6,u64 a7) {
     return r;
 }}
 
-/* NCTG tag 0x31 gamut writer (3 = RWG for Log3G10 8/10-bit movie; gated on depth != 12!) */
+/* NCTG tag 0x31 gamut writer (3 = REDWideGamutRGB for Log3G10 across 8/10-bit AND 12-bit RAW!) */
 u64 zf_g8_tag31_wr(u64 a,u64 b,u64 c,u64 d,u64 e,u64 f,u64 g,u64 h) {{
     u64 r = stock_tag31_wr(a,b,c,d,e,f,g,h);
     if (!a || !b) return r;
     if (zf_g8_last() == 2u && ld32(a + 0x44u) != 0u && ld8(a + 0xecu) == 0u &&
-        ld32(a + 0x30u) == 2u && ld32(b + 0xacu) != 12u) {{
+        ld32(a + 0x30u) == 2u) {{
         *(volatile u32 *)(uintptr_t)(b + 0xb4u) = 3u;
     }}
     return r;
@@ -462,17 +462,24 @@ u64 zf_g8_prores_meta(u64 a0,u64 a1,u64 a2,u64 a3,u64 a4,u64 a5,u64 a6,u64 a7) {
     u32 fclass = ld32(NCTG_MOVIE_CTX + 0x20u);
     u32 ftone  = ld32(NCTG_MOVIE_CTX + 0x30u);
     u32 t = zf_g8_last();
-    if (fclass == 4u && ftone == 2u && (t == 1u || t == 2u)) {{
+    volatile ZfLogUnifiedState *s = rw_state();
+    if (s && fclass == 4u && ftone == 2u && (t == 1u || t == 2u)) {{
         u64 desc = META_DESC_VA + (u64)(t - 1u) * 16u;
-        a1 = ld64(desc + 0u);
-        a2 = ld64(desc + 8u);
+        u64 ptr = ld64(desc + 0u);
+        u64 ln  = ld64(desc + 8u);
+        if (ptr >= STATE_RO_VA && ln != 0u) {{
+            /* Pass linear DRAM PA alias so [x19,#0x4f0] is DMA-safe on real silicon */
+            a1 = s->rw_state_pa + (ptr - STATE_RO_VA);
+            a2 = ln;
+        }}
     }}
     return stock_qt_meta_write(a0,a1,a2,a3,a4,a5,a6,a7);
 }}
 
 /* ---- Video File Type Labels & Native > Tone Mode Submenu (Screen 0x10D) ---- */
 u64 zf_g8_label(u64 a,u64 b,u64 c,u64 d,u64 e,u64 f,u64 g,u64 h) {{
-    if ((u32)b >= 2u && a != 0u && (a & 3u) == 0u) {{
+    /* b = row index: 0=N-RAW, 1=ProRes RAW, 2=ProRes 422, 3=H.265 10-bit */
+    if ((u32)b <= 3u && a != 0u && (a & 3u) == 0u) {{
         volatile u32 *txt = (volatile u32 *)(uintptr_t)a;
         if (txt[0] == 0x6f4c2d4eu && ld16(a + 4u) == 0x0067u) {{
             u32 t = zf_g8_fresh_type();
@@ -496,6 +503,10 @@ void zf_g8_tone_enter(void *win) {{
         if (cur_rows != TONE_ROWS_VA && cur_rows != 0u) {{
             u64 dst_rw = s->rw_state_pa + 0x{TONE_ROWS_OFF:x}ull;
             stock_memcpy((void *)(uintptr_t)dst_rw, (const void *)(uintptr_t)cur_rows, 396u);
+            for (u64 off = 0u; off < 448u; off += 64u) {{
+                __asm__ volatile("dc cvau, %0" :: "r"(dst_rw + off) : "memory");
+            }}
+            __asm__ volatile("dsb ish" ::: "memory");
             *(volatile u64 *)(uintptr_t)TONE_DESC_ROWS = TONE_ROWS_VA;
             u64 cntw = ld64(TONE_DESC_CNT);
             *(volatile u64 *)(uintptr_t)TONE_DESC_CNT = (cntw & ~0xffffull) | 11ull;

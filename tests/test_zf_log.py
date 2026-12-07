@@ -151,10 +151,14 @@ class TestPayloadAndModuleInvariants(unittest.TestCase):
         self.assertNotIn("zf_log_el1_init", self.gen_text)
         # ProRes 422 metadata handles both S-Log3 (t==1) and Log3G10 (t==2)
         self.assertIn("(t == 1u || t == 2u)", self.gen_text)
-        # NCTG 0x27 maps both 2 and 3 to 2u
-        self.assertIn("(v26 == 2u || v26 == 3u) ? 2u", self.gen_text)
-        # NCTG 0x31 gates on depth != 12
-        self.assertIn("ld32(b + 0xacu) != 12u", self.gen_text)
+        # NCTG 0x27 maps v26==3 -> 2u, v26==4 -> 3u, v26==2 (RAW) -> 1u (NEV 2/1/3)
+        self.assertIn("(v26 == 3u) ? 2u : (v26 == 4u) ? 3u : 1u", self.gen_text)
+        # NCTG 0x31 writes 3 (RWG) for ALL Log3G10 codecs incl. 12-bit RAW
+        self.assertNotIn("ld32(b + 0xacu) != 12u", self.gen_text)
+        # zf_g8_label covers ALL 4 Video File Type rows (0=N-RAW, 1=ProRes RAW, 2=ProRes 422, 3=H.265)
+        self.assertIn("(u32)b <= 3u", self.gen_text)
+        # zf_g8_tone_enter cleans D-cache after syncing tone_rows
+        self.assertIn("dc cvau", self.gen_text)
         # NCTG 0x26 parse uses volatile u16*
         self.assertIn("volatile u16 *p = (volatile u16 *)", self.gen_text)
         # Native > Tone Mode submenu (Screen 0x10D) + single yellow border + universal 0x0A7C/0x0A7D icon intercept + menu_text
