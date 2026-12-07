@@ -1,0 +1,10 @@
+*.o
+*.elf
+*.wlm
+*.bin
+*.bi
+build/
+__pycache__/
+*.pyc
+.DS_Store
+._*
