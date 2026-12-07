@@ -157,8 +157,11 @@ class TestPayloadAndModuleInvariants(unittest.TestCase):
         self.assertIn("ld32(b + 0xacu) != 12u", self.gen_text)
         # NCTG 0x26 parse uses volatile u16*
         self.assertIn("volatile u16 *p = (volatile u16 *)", self.gen_text)
-        # Native > Tone Mode submenu (Screen 0x10D) + universal 0x0A7C/0x0A7D icon intercept + menu_text
+        # Native > Tone Mode submenu (Screen 0x10D) + single yellow border + universal 0x0A7C/0x0A7D icon intercept + menu_text
         self.assertIn("zf_g8_tone_enter", self.gen_text)
+        self.assertIn("stock_menu_set_check(win, cur_id, 0u)", self.gen_text)
+        self.assertIn("stock_menu_set_check(win, 0x3091u, 0u)", self.gen_text)
+        self.assertIn("stock_menu_set_check(win, 0x3092u, 0u)", self.gen_text)
         self.assertIn("zf_g8_tone_ok_lookup", self.gen_text)
         self.assertIn("zf_g3_menu_text", self.gen_text)
         self.assertIn("0x0a7c", self.gen_text)

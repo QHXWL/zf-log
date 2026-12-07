@@ -503,9 +503,12 @@ void zf_g8_tone_enter(void *win) {{
     }}
     stock_tone_enter(win);
     if (!s || !s->live || !win) return;
+    /* Always clear yellow selection border on virtual rows first so only ONE row is bordered! */
+    stock_menu_set_check(win, 0x3091u, 0u);
+    stock_menu_set_check(win, 0x3092u, 0u);
     u32 t = s->active_type;
     if (t != 1u && t != 2u) return;
-    /* Inspect stock-focused row ID; if it is an N-Log row, move focus+check to S-Log3/Log3G10 */
+    /* Inspect stock-focused row ID; if it is an N-Log row, clear its yellow border and move to S-Log3/Log3G10 */
     u64 desc = ld64((u64)(uintptr_t)win + 0x50u);
     if (!desc) return;
     u64 rows = ld64(desc + 0x10u);
@@ -515,6 +518,7 @@ void zf_g8_tone_enter(void *win) {{
     u32 cur_id = ld32(rows + (u64)idx * 44u + 0x18u);
     if (cur_id == 0x3002u || cur_id == 0x3004u || cur_id == 0x2f77u || cur_id == 0x2f7au) {{
         u32 want_id = (t == 1u) ? 0x3091u : 0x3092u;
+        stock_menu_set_check(win, cur_id, 0u);
         stock_menu_set_cursor(win, want_id);
         stock_menu_set_check(win, want_id, 1u);
         stock_tone_help(win);
