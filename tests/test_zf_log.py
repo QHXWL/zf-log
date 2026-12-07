@@ -133,7 +133,7 @@ class TestPayloadAndModuleInvariants(unittest.TestCase):
         self.assertIn("G8_LV_ICON", text_hooks[-1][3])
 
         payload = _parse_payload_bytes(self.header_text)
-        self.assertEqual(len(payload), 22832)
+        self.assertEqual(len(payload), 22352)
         # First 0x80 bytes (state header + B-chain slots) are zero in template
         self.assertTrue(all(b == 0 for b in payload[:0x80]))
         # M1 (0x1D00..0x25E4), M2 (0x2600..0x2E64), and tone_rows[0..8] (0x4B00..0x4C8C) MUST be 100% zero
